@@ -147,9 +147,6 @@ async function handleEncode(req: Request): Promise<Response> {
   }
 }
 
-// Quick HEAD-chunk inspection: reads the .nvc file header + chunks until it finds HEAD
-// and returns the parsed text-form metadata (profile, dims, frame count, etc.). No CRC
-// validation or full chunk parse — we just need the profile string.
 function readNvcHead(buffer: ArrayBuffer): Record<string, string> | null {
   const bytes = new Uint8Array(buffer);
   if (bytes.length < 20 || String.fromCharCode(...bytes.slice(0, 4)) !== "NVCF") return null;

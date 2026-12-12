@@ -615,10 +615,6 @@ export async function decodeFirstNeuralFrame(
   return decodeNeuralFrame(file, 0, options);
 }
 
-// ── ORT-Web realesr-animevideov3 (x4 weights) integration ────────────────────
-// Lazy-loads onnxruntime-web on first call so we don't pay the JS+wasm cost up
-// front for users who never enter Neural+ mode. Caches the InferenceSession so
-// every subsequent frame reuses the same compiled graph + GPU pipeline.
 type OrtNamespace = typeof import("onnxruntime-web");
 let ortPromise: Promise<OrtNamespace> | null = null;
 let ortSessionPromise: Promise<unknown> | null = null;
@@ -694,9 +690,6 @@ function planarFloatToImageData(data: Float32Array, w: number, h: number): Image
   return new ImageData(out, w, h);
 }
 
-// Resize an ImageData to (dstW, dstH) using the browser's hardware-accelerated bicubic
-// drawImage. Used to bring the x4 model output back down to source resolution after SR
-// (matches what `ffmpeg -vf scale=...:flags=lanczos` does in the CLI realesrgan path).
 function resizeImageData(src: ImageData, dstW: number, dstH: number): ImageData {
   if (src.width === dstW && src.height === dstH) return src;
   const Ctor = (globalThis as { OffscreenCanvas?: typeof OffscreenCanvas }).OffscreenCanvas;
