@@ -1,0 +1,23 @@
+{
+ "unit": "",
+ "ours": "W1 + ESRGAN",
+ "source": "docs/bench/2026-12-12-fourpeople-m5.csv",
+ "rows": [
+  {
+   "name": "VP9",
+   "value": 90.9
+  },
+  {
+   "name": "W1 + ESRGAN",
+   "value": 89.2
+  },
+  {
+   "name": "H.264",
+   "value": 89.0
+  },
+  {
+   "name": "W1",
+   "value": 77.9
+  }
+ ]
+}

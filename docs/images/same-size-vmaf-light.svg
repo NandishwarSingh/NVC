@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="138" viewBox="0 0 800 138" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, &apos;Noto Sans&apos;, Helvetica, Arial, sans-serif" font-size="13" role="img" aria-label="Bar chart: VMAF at about 654 KB on FourPeople, VP9 90.9, NVC W1 with Real-ESRGAN 89.2, H.264 89.0, NVC W1 77.9">
+  <title>Bar chart: VMAF at about 654 KB on FourPeople, VP9 90.9, NVC W1 with Real-ESRGAN 89.2, H.264 89.0, NVC W1 77.9</title>
+  <rect x="93.0" y="8" width="1" height="104" fill="#d1d9e0"/>
+  <text x="93.0" y="128" text-anchor="middle" fill="#59636e" font-size="12">0.0</text>
+  <rect x="238.6" y="8" width="1" height="104" fill="#d1d9e0"/>
+  <text x="238.6" y="128" text-anchor="middle" fill="#59636e" font-size="12">20.0</text>
+  <rect x="384.2" y="8" width="1" height="104" fill="#d1d9e0"/>
+  <text x="384.2" y="128" text-anchor="middle" fill="#59636e" font-size="12">40.0</text>
+  <rect x="529.8" y="8" width="1" height="104" fill="#d1d9e0"/>
+  <text x="529.8" y="128" text-anchor="middle" fill="#59636e" font-size="12">60.0</text>
+  <rect x="675.4" y="8" width="1" height="104" fill="#d1d9e0"/>
+  <text x="675.4" y="128" text-anchor="middle" fill="#59636e" font-size="12">80.0</text>
+  <rect x="93" y="13.0" width="661.7" height="16" rx="2" fill="#8c959f"/>
+  <text x="83" y="25.5" text-anchor="end" fill="#1f2328">VP9</text>
+  <text x="761.7" y="25.5" fill="#59636e">90.9</text>
+  <rect x="93" y="39.0" width="649.3" height="16" rx="2" fill="#0969da"/>
+  <text x="83" y="51.5" text-anchor="end" fill="#1f2328" font-weight="600">W1 + ESRGAN</text>
+  <text x="749.3" y="51.5" fill="#1f2328" font-weight="600">89.2</text>
+  <rect x="93" y="65.0" width="647.9" height="16" rx="2" fill="#8c959f"/>
+  <text x="83" y="77.5" text-anchor="end" fill="#1f2328">H.264</text>
+  <text x="747.9" y="77.5" fill="#59636e">89.0</text>
+  <rect x="93" y="91.0" width="567.1" height="16" rx="2" fill="#8c959f"/>
+  <text x="83" y="103.5" text-anchor="end" fill="#1f2328">W1</text>
+  <text x="667.1" y="103.5" fill="#59636e">77.9</text>
+</svg>

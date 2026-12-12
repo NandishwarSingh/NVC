@@ -1,391 +1,142 @@
-# NVC: Neural Video Codec
+# NVC
 
-NVC is an experimental neural-augmented video codec with its own `.nvc` file type. The goal is to compress video by storing a downscaled VP9 base stream plus neural reconstruction data that helps recover a visually accurate full-resolution video.
+An experimental video codec with its own `.nvc` file format: a small VP9 base
+stream, a tiny neural upscaler and a few kinds of side data in one file,
+written by a Zig CLI and played back in the browser with WebGPU.
 
-This repo is an alpha implementation. It already creates and reads native `.nvc` files, includes a Zig CLI, includes a browser demo, and lays down the format/spec structure for the neural codec work. New here? Start with [HOW_TO_SETUP_FROM_SCRATCH.md](HOW_TO_SETUP_FROM_SCRATCH.md).
+| Source, 8.6 MB | NVC W1, 654 KB | NVC W1 with Real-ESRGAN, 654 KB |
+| --- | --- | --- |
+| ![Crop of the FourPeople source frame: two people at a table with cans and paper cups](docs/images/fourpeople-source.jpg) | ![The same crop decoded from NVC W1: the same scene, visibly softer](docs/images/fourpeople-w1.jpg) | ![The same crop decoded with the Real-ESRGAN enhancer: sharp again, faces slightly painted](docs/images/fourpeople-w1-realesrgan.jpg) |
 
-The current alpha base codec is `BAS6`: a libvpx-vp9 IVF bitstream embedded inside the `BASE` chunk, encoded in CRF mode at the profile's downscaled resolution and frame rate. Earlier alpha base codecs (`BAS0`–`BAS5`) remain readable for backwards compatibility.
+<p align="center"><i>The same crop of the same frame from the FourPeople test clip (10 s, 1280x720, Xiph.org). Both NVC files are 13 times smaller than the source; <a href="BENCHMARKS.md">sizes and scores</a>.</i></p>
 
-## What Is NVC?
+Status: alpha. On that clip, at the same file size, W1 with its enhancer scores
+about the same as H.264 and a little under plain VP9. It is not a better codec
+yet. What works is the whole path: container, encoder, decoder, browser player
+and model training, so neural reconstruction can be tried end to end.
 
-NVC means Neural Video Codec.
+## Results
 
-The big idea is simple:
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/same-size-vmaf-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/same-size-vmaf-light.svg">
+    <img alt="Bar chart: VMAF at about 654 KB on FourPeople, VP9 90.9, NVC W1 with Real-ESRGAN 89.2, H.264 89.0, NVC W1 77.9" src="docs/images/same-size-vmaf-light.svg">
+  </picture>
+</p>
 
-1. Take a normal video.
-2. Downscale it.
-3. Remove or simplify expensive details like grain and color noise.
-4. Store a compact base stream in a `.nvc` file.
-5. Store neural reconstruction data in the same `.nvc` file.
-6. Decode it later with the bundled model/data to recreate a visually accurate video.
+<p align="center"><i>VMAF against the source at the same file size (about 654 KB), FourPeople, Apple M5, 12 Dec 2026. W1 is NVC W1; ESRGAN is its Real-ESRGAN enhancer. Higher is better. <a href="BENCHMARKS.md">Method and all numbers</a>.</i></p>
 
-NVC is not trying to be mathematically lossless. It is trying to look right while using fewer bytes.
+- The enhancer is worth about 11 VMAF points on W1 (77.9 to 89.2).
+- A quarter of the W1 file (156 KB) is the preview track the browser plays at
+  once; the VP9 base inside it is 468 KB. The comparison counts the whole file.
+- XC is 104 KB, 83 times smaller than the source. With the enhancer it scores
+  59.7, under H.264 at the same size (64.1), and faces smear:
+  [see the crop](docs/images/fourpeople-xc-realesrgan.jpg).
+- VMAF rewards sharpening, and Real-ESRGAN's model was trained on animation,
+  so faces come out slightly painted. Look at the frames, not only the score.
 
-## Who Is This For?
+## Try it
 
-This project is for:
+Needs Zig 0.15.2, FFmpeg with libvpx, and Python 3. The enhancer needs
+[realesrgan-ncnn-vulkan](https://github.com/xinntao/Real-ESRGAN-ncnn-vulkan/releases)
+on `PATH`; the benchmark needs FFmpeg with libvmaf.
 
-- Beginners who want to learn how a video codec is built.
-- Codec researchers experimenting with neural compression.
-- Web video developers interested in WebGPU playback.
-- AI compression builders who want a product-style format, CLI, and player.
+```sh
+zig build -Doptimize=ReleaseSafe
+zig build test
 
-## What Works Today
-
-Current alpha status:
-
-- Native `.nvc` chunked file container: working.
-- Per-chunk CRC checks: working.
-- `nvc encode`: working for `BAS6`, a libvpx-vp9 IVF bitstream stored inside the `BASE` chunk. Older `BAS0`–`BAS5` files remain readable.
-- `nvc decode`: working for full reconstruction at source resolution.
-- `nvc decode --enhancer realesrgan`: working when `realesrgan-ncnn-vulkan` is on `PATH`. Decoded base frames are upscaled with the bundled `realesr-animevideov3` model (Apple Silicon Vulkan/Metal supported via MoltenVK), then muxed with `libx264 -preset slow -crf 23` by default. Use `--crf 18` when you want a larger, higher-quality MP4.
-- `nvc info`: working.
-- `nvc inspect`: working.
-- Browser NVC Studio app: working for normal video upload to downloadable `.nvc`, `.nvc` upload to downloadable MP4, local `.nvc` playback, metadata, chunk info, drag-and-drop, and range-loaded sample playback. Newer files use a single VP9 IVF base, decoded in the browser via WebCodecs `VideoDecoder`. Older `BAS0`–`BAS5` files still play through the existing custom decode path. `MOD0` TinySR neural reconstruction runs through WebGPU with a CPU fallback.
-- `NVC-TinySR-v0` model export: working as a self-contained `MOD0` artifact.
-- Optional PyTorch training path: working from normal source videos or paired `.pt` tensors.
-- Feature residuals: working as compact alpha `FET1` luma correction vectors inside `FEAT`.
-- `nvc bench`: working for encode/decode timing, `.nvc` size, approximate bitrate, encode FPS, and decode FPS. Perceptual metrics are still planned.
-
-The alpha encoder uses FFmpeg to read normal video files and extract raw frames, then shells out to libvpx-vp9 (also via FFmpeg) to compress the downscaled base stream. The resulting VP9 bitstream lives inside the `.nvc` container; NVC does not embed MP4, AV1, H.264, or H.265.
-
-## Install Requirements
-
-You need:
-
-- Zig `0.15.2+`
-- Bun `1.3+`
-- Python `3.10+`
-- FFmpeg
-- Optional: CUDA or Apple MPS for future model training
-
-Check your tools:
-
-```bash
-zig version
-bun --version
-python3 --version
-ffmpeg -version
+./zig-out/bin/nvc encode input.mp4 out.nvc --profile w1 --model ml/exports/nvc-tinysr-v0-xiph-3gb.modl
+./zig-out/bin/nvc decode out.nvc plain.mp4
+./zig-out/bin/nvc decode out.nvc sharp.mp4 --enhancer realesrgan
+./zig-out/bin/nvc info out.nvc
 ```
 
-## Quick Start
+`nvc encode` takes the whole video unless you pass `--frames N`. `nvc inspect`
+lists every chunk. [HOW_TO_SETUP_FROM_SCRATCH.md](HOW_TO_SETUP_FROM_SCRATCH.md)
+walks through a fresh Mac step by step.
 
-Build the CLI:
+## Profiles
 
-```bash
-zig build
+| | W1 | XC |
+|---|---|---|
+| Base stream | half resolution, up to 30 fps | quarter resolution, up to 12 fps |
+| VP9 CRF | 36 | 44 |
+| FourPeople file | 654 KB | 104 KB |
+| For | playback in the browser | the smallest files, with more loss |
+
+XC decodes at 12 fps; `--interpolate-rife` brings it back to the source frame
+rate with [rife-ncnn-vulkan](https://github.com/nihui/rife-ncnn-vulkan/releases).
+
+## How a file is made
+
+```mermaid
+flowchart LR
+  src[source video] --> down[downscale and drop frames]
+  down --> vp9[VP9 base stream]
+  src --> side[colour, grain and luma corrections]
+  vp9 --> nvc[(.nvc)]
+  side --> nvc
+  model[TinySR model] --> nvc
+  nvc --> dec[decode base]
+  dec --> up[upscale: TinySR or Real-ESRGAN]
+  up --> out[MP4 or canvas]
 ```
 
-Generate a tiny sample video:
+A `.nvc` file is a list of chunks, each with a CRC32. The FourPeople W1 file
+has 13: `BASE` (the VP9 stream, 468 KB), `PRVW` (a small preview track the
+browser can play at once, 156 KB), `MODL` (the TinySR weights, 19 KB), and small
+`HEAD`, `FEAT` (per-tile luma corrections), `COLR` (colour tuning), `GRAN`
+(grain to add back), `MOTN`, `SEEK` and `META` chunks. `nvc inspect` lists them;
+[spec/nvc-v0.md](spec/nvc-v0.md) has the format.
 
-```bash
-ffmpeg -y -f lavfi -i testsrc2=size=1920x1080:rate=30 -t 2 samples/input.mp4
-```
+The base stream used to be NVC's own codec. Five versions of it (`BAS0` to
+`BAS5`) went from run-length coding to motion compensation and Huffman coding,
+and then plain VP9 made the W1 base stream 9 times smaller than `BAS5`
+(1.59 MB to 174 KB, [STATS.md](STATS.md)). New files are VP9 (`BAS6`);
+the old ones still decode.
 
-Export the bootstrap neural model:
+## NVC Studio
 
-```bash
-python3 ml/train_tinysr.py --export ml/exports/nvc-tinysr-v0.modl
-```
+A web app that encodes and decodes through the CLI and plays `.nvc` files in the
+browser: VP9 through WebCodecs, then TinySR on WebGPU (with a CPU fallback),
+feature corrections, colour and grain.
 
-Train a tiny model from the sample video:
-
-```bash
-python3 ml/train_tinysr.py --train --source-video samples/input.mp4 --max-frames 16 --epochs 3 --train-width 256 --train-height 144 --batch-size 4 --device cpu --export ml/exports/nvc-tinysr-v0-trained.modl
-```
-
-Encode it to NVC:
-
-```bash
-./zig-out/bin/nvc encode samples/input.mp4 samples/output.nvc --profile w1 --model ml/exports/nvc-tinysr-v0.modl
-```
-
-By default, `nvc encode` encodes the full input video. Use `--frames 60` only when you want a short test encode.
-
-Inspect the file:
-
-```bash
-./zig-out/bin/nvc info samples/output.nvc
-./zig-out/bin/nvc inspect samples/output.nvc
-```
-
-Decode it back to a normal video:
-
-```bash
-./zig-out/bin/nvc decode samples/output.nvc samples/reconstructed.mp4
-```
-
-Optional: upscale decoded base frames with `realesrgan-ncnn-vulkan` before muxing the MP4. Install the binary first (download the macOS release zip from `https://github.com/xinntao/Real-ESRGAN-ncnn-vulkan/releases` and place it on your `PATH`, with the `models/` directory reachable via a wrapper that injects `-m`).
-
-```bash
-./zig-out/bin/nvc decode samples/output.nvc samples/reconstructed.mp4 \
-  --enhancer realesrgan \
-  --realesrgan-model realesr-animevideov3 \
-  --crf 18
-```
-
-The enhancer picks `-s 2`, `-s 3`, or `-s 4` automatically based on the base-to-source ratio; any remaining factor is filled in with a final lanczos scale before muxing.
-
-Run NVC Studio:
-
-```bash
+```sh
 cd web
 bun install
 bun run dev
 ```
 
-Open the URL printed by Bun. The web app can:
+## Training the upscaler
 
-- Upload a normal video and download a `.nvc` file. The web app defaults to `NVC-XC`; leave frame limit blank to encode the full video.
-- Upload a `.nvc` file and download a decoded MP4.
-- Upload or drag a `.nvc` file and play it directly in Preview, Codec, or Neural mode.
+`ml/train_tinysr.py` trains NVC-TinySR, a small x2 super-resolution CNN, and
+writes it as a `MOD0` file the encoder embeds. The bundled
+`nvc-tinysr-v0-xiph-3gb.modl` was trained on about 3 GB of Xiph test clips:
 
-The interface follows the ElevenLabs UI style of code-owned, shadcn-like primitives: restrained cards, compact controls, status surfaces, and editable local components.
-
-Set up Python tooling:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python ml/train_tinysr.py --help
-python ml/benchmark.py --help
-```
-
-## For Total Beginners
-
-An **encoder** turns a normal video into a compressed file.
-
-A **decoder** turns the compressed file back into something you can watch.
-
-A **container** is the file structure. For NVC, the container is the `.nvc` file.
-
-A **profile** is a mode. NVC has two public profiles:
-
-- `NVC-W1` for web playback.
-- `NVC-XC` for extreme compression.
-
-**Bitrate** means how many bits are used per second of video. Lower bitrate usually means smaller files.
-
-**WebGPU** lets the browser run GPU code. NVC will use it for neural reconstruction.
-
-**Model weights** are the numbers inside a neural network. NVC stores model data in the `.nvc` file so the file is self-contained.
-
-## Profiles
-
-### NVC-W1
-
-Use this for realtime web playback.
-
-```bash
-./zig-out/bin/nvc encode input.mp4 output.nvc --profile w1
-```
-
-The alpha W1 encoder downscales to a half-resolution base stream, caps the coded stream at 30 fps, and encodes the base with libvpx-vp9 at CRF 36. A 1920x1080 video becomes a 960x540 VP9 base stream.
-
-### NVC-XC
-
-Use this for smaller files when slower encoding is okay.
-
-```bash
-./zig-out/bin/nvc encode input.mp4 output.nvc --profile xc
-```
-
-The alpha XC encoder downscales to a one-quarter-resolution base stream, caps the coded stream at 12 fps, encodes the base with libvpx-vp9 at CRF 44, and stores only a tiny sampled preview. A 1920x1080 video becomes a 480x270 VP9 base stream. This is much smaller than W1, but it is more lossy and depends more on neural reconstruction.
-
-## Project Structure
-
-```text
-core/    Zig codec library and CLI
-web/     Bun + TypeScript NVC Studio web app and browser player
-ml/      Python model training and benchmark tools
-spec/    NVC file format and profile docs
-samples/ sample files and fixtures
-```
-
-## How Playback Works
-
-The final NVC playback pipeline is:
-
-1. Parse the `.nvc` file.
-2. Decode the low-resolution VP9 `BASE` stream (browser via WebCodecs `VideoDecoder`, CLI via libvpx-vp9 through FFmpeg).
-3. Load the bundled neural model from `MODL`.
-4. Apply motion/context data from `MOTN`.
-5. Apply feature residuals from `FEAT`.
-6. Restore color using `COLR`.
-7. Add synthetic grain using `GRAN`.
-8. Draw the final frame to a canvas.
-
-NVC Studio adds browser upload/download workflows on top of the player. The Bun server accepts video uploads at `/api/encode`, calls the Zig CLI, and returns a `.nvc` download. It accepts `.nvc` uploads at `/api/decode`, calls the Zig decoder, and returns a decoded MP4 download. The playback surface parses `.nvc` files in the browser and uses compact sampled `PVW2` data inside `PRVW` for instant preview playback with play, pause, and seek controls. `PVW2` keeps the real source duration but stores roughly one tiny RGB preview frame per second, capped by profile, so the preview track does not dominate XC files. For new `BAS6` files the browser eagerly demuxes the embedded VP9 IVF and decodes every frame through WebCodecs `VideoDecoder` into an ImageData cache once the file loads, so Preview, Codec, and Neural modes can seek synchronously from there. Older `BAS0`–`BAS5` files keep the existing custom decode path with `PVW2` previews, BAS5 GOP packet range fetches, and packet byte caching. Neural mode runs TinySR, guides luma/detail from the decoded codec base so it does not throw away VP9 detail, then applies `FET1` luma feature residuals, `COL1` color tuning, and `GRN1` deterministic grain. It can run the embedded `MOD0` TinySR model through WebGPU, with a smaller CPU fallback if WebGPU is unavailable or too slow.
-
-## How Compression Works
-
-The intended NVC compression pipeline is:
-
-1. Decode the source video.
-2. Convert frames to YUV.
-3. Downscale frames to the profile's base resolution and frame rate.
-4. Remove or simplify grain.
-5. Encode the low-resolution base stream with libvpx-vp9 in CRF mode (`BAS6`).
-6. Store neural latents and feature residuals.
-7. Bundle neural model weights.
-8. Save everything into one `.nvc` file.
-
-The alpha implementation currently does steps 1, 2, 3, 5, 6, 7, and 8, plus source/base-stat `COL1` color tuning and basic `GRN1` grain synthesis. `FEAT` currently stores `FET1`, a compact per-frame tile luma correction stream. Step 4 is still basic.
-
-The earlier alpha base codecs (`BAS0`–`BAS5`) implemented progressively richer custom transform-and-entropy stacks (RLE, 4x4 Hadamard, predictive, motion-compensated, Huffman, then packetized GOPs). They are still readable, but a benchmark across five synthetic content types showed plain libvpx-vp9 produced 3–13x smaller `BASE` chunks at comparable or better VMAF than `BAS5`, so new encodes always write `BAS6`. The custom-codec work remains useful as a reference and as a fallback if a future profile needs container-only decoding without libvpx.
-
-## Training A Model
-
-The model exporter lives in `ml/`. By default it writes deterministic bootstrap weights, so it works even when PyTorch is not installed.
-
-Export the current model artifact:
-
-```bash
-python3 ml/train_tinysr.py --export ml/exports/nvc-tinysr-v0.modl
-```
-
-To train directly from a normal MP4, install PyTorch in your virtual environment, then run:
-
-```bash
-python3 ml/train_tinysr.py --train --source-video samples/input.mp4 --max-frames 16 --epochs 3 --train-width 256 --train-height 144 --batch-size 4 --device cpu --export ml/exports/nvc-tinysr-v0-trained.modl
-```
-
-This extracts small RGB frames with FFmpeg, creates low-resolution/high-resolution training pairs, trains the TinySR x2 model, and writes a `MOD0` artifact.
-
-To download a larger temporary Xiph corpus, train, and then remove the corpus:
-
-```bash
+```sh
 python3 ml/download_xiph_corpus.py --preset xiph-3gb --out datasets/xiph-3gb-temp
-python3 ml/train_tinysr.py --train --source-dir datasets/xiph-3gb-temp --frames-per-video 180 --epochs 20 --train-width 384 --train-height 216 --batch-size 8 --device mps --export ml/exports/nvc-tinysr-v0-xiph-3gb.modl
-rm -rf datasets/xiph-3gb-temp
+python3 ml/train_tinysr.py --train --source-dir datasets/xiph-3gb-temp --frames-per-video 180 \
+  --epochs 20 --train-width 384 --train-height 216 --batch-size 8 --device mps \
+  --export ml/exports/nvc-tinysr-v0-xiph-3gb.modl
 ```
 
-The output file uses the `MOD0` format and can be embedded with:
+Without PyTorch, `python3 ml/train_tinysr.py --export <path>` writes fixed
+bootstrap weights so the rest of the pipeline still runs.
 
-```bash
-./zig-out/bin/nvc encode input.mp4 output.nvc --profile w1 --model ml/exports/nvc-tinysr-v0-trained.modl
-```
-
-Optional PyTorch training expects paired tensor files:
+## Repository
 
 ```text
-datasets/
-  train/
-    clip_001.lr.pt
-    clip_001.hr.pt
+core/         the codec and CLI (Zig)
+web/          NVC Studio and the browser player (Bun, TypeScript, WebGPU)
+ml/           model training, export and benchmarks (Python)
+spec/         the file format
+tools/bench/  benchmark scripts
 ```
 
-Run training when PyTorch is installed:
+## Common problems
 
-```bash
-python3 ml/train_tinysr.py --train --dataset datasets/train --epochs 5 --export ml/exports/nvc-tinysr-v0-trained.modl
-```
-
-`NVC-TinySR-v0` is a small x2 super-resolution CNN. The browser can run the embedded `MOD0` weights through WebGPU or a CPU fallback.
-
-## Benchmarks
-
-Current alpha benchmark snapshots:
-
-- **16 hours of 1024×576 natural video can fit in roughly 325 MB** at the measured XC rate of about 5.6 KB/s.
-- **21× smaller than a source MP4** on the WhatsApp test clip: 6.78 MB source to 314 KB `.nvc`.
-- **9× smaller W1 base stream** in the BAS5 → BAS6 transition benchmark, with VMAF around 85 on synthetic test content.
-- **+10.6 VMAF from `--enhancer realesrgan`** on W1 natural content in the FourPeople benchmark.
-- **12 fps base → 30 fps output** is supported with `--interpolate-rife` for smoother XC CLI decode.
-- **+3.66 dB PSNR** from per-clip distilled `MOD0` weights vs the generic bundled model on FourPeople.
-
-See [STATS.md](STATS.md) for methodology, exact commands, and the reproducibility script.
-
-## Benchmarking tools
-
-Run:
-
-```bash
-./zig-out/bin/nvc bench samples/input.mp4 --profiles w1,xc --frames 60 --model ml/exports/nvc-tinysr-v0-xiph-3gb.modl
-python ml/benchmark.py samples/input.mp4 samples/output.nvc
-```
-
-The Zig benchmark command writes timestamped artifacts into `.nvc-bench/` and prints a CSV-style table with file size, bitrate, encode time, decode time, encode FPS, and decode FPS. The Python helper inspects an existing `.nvc` file and can run FFmpeg PSNR/SSIM if you pass a decoded MP4 with `--decoded`.
-
-Important metrics:
-
-- **VMAF**: visual quality score that often matches human judgment better than PSNR.
-- **MS-SSIM**: structural similarity score.
-- **PSNR**: simple pixel error score.
-- **LPIPS**: neural perceptual difference score.
-- **Decode FPS**: how fast playback runs.
-- **File size**: how small the compressed file is.
-
-## Common Errors
-
-### `ffmpeg` not found
-
-Install FFmpeg and make sure it is in your terminal path.
-
-```bash
-ffmpeg -version
-```
-
-### WebGPU unavailable
-
-Use a modern Chrome or Edge build with WebGPU enabled for the fastest neural reconstruction. The demo still parses `.nvc` files and can fall back to the CPU `MOD0` path for small codec-base frames.
-
-### Unsupported `.nvc` version
-
-The alpha reader expects the `NVCF` magic and v0-style chunks.
-
-### Corrupt chunks
-
-Every chunk has a CRC32 checksum. If a file was cut off or edited incorrectly, `nvc info` may fail with a CRC error.
-
-### Model mismatch
-
-Future NVC files will include a model architecture version. The player must support that architecture.
-
-## Roadmap
-
-Done in alpha:
-
-1. Alpha container and CLI.
-2. Custom `BAS1`–`BAS5` transform/entropy/motion base codecs (kept readable for old files).
-3. Browser parser and player.
-4. `NVC-TinySR-v0` training and `MOD0` export.
-5. `PRVW` instant browser preview stream with play/pause/seek.
-6. WebGPU neural model path.
-7. HTTP Range loading for URL preview playback.
-8. Alpha `COL1` color restoration and `GRN1` grain synthesis.
-9. Alpha `FET1` feature residual stream.
-10. `NVC-XC` extreme compression mode.
-11. `BAS6` libvpx-vp9 base codec via FFmpeg subprocess (current default).
-12. Browser WebCodecs `VideoDecoder` path for `BAS6`.
-13. `nvc decode --enhancer realesrgan` post-decode upscale.
-14. Better configurable `libx264` CRF MP4 mux on `nvc decode`.
-
-Planned:
-
-15. Continuous Neural playback optimization from VP9 base frames.
-16. Tighter VP9 rate control per profile (target-bitrate mode in addition to CRF).
-17. Replace `realesr-animevideov3` with a smaller WebGPU ONNX model for in-browser SR.
-18. Audio support.
-
-## FAQ
-
-### Is this MP4?
-
-No. NVC uses its own `.nvc` file type.
-
-### Does it use AV1?
-
-No for v0. FFmpeg may be used to read normal videos and write normal decoded output videos, but the `.nvc` file does not embed AV1.
-
-### Can browsers play it natively?
-
-No. Use the NVC web player.
-
-### Is it lossless?
-
-No. NVC targets visual accuracy, not exact pixel-perfect reconstruction.
-
-### Why bundle model weights?
-
-So every `.nvc` file can be self-contained. The player provides the NVC runtime, and the file carries the video-specific data it needs.
+- `ffmpeg` not found, or no libvpx: install FFmpeg (`brew install ffmpeg`).
+- WebGPU unavailable: use a current Chrome or Edge; the player falls back to the CPU.
+- Unsupported `.nvc` version, a damaged file (`CrcMismatch`) or a model
+  mismatch: re-encode with the current CLI.
