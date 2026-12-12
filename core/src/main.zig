@@ -421,8 +421,11 @@ fn cmdDecode(args: []const []const u8) !void {
     else
         base.frame_count;
 
+    const output_fps_num: u32 = if (interpolate_rife) effective_target_fps_num else base.fps_num;
+    const output_fps_den: u32 = if (interpolate_rife) source_fps_den else base.fps_den;
+
     if (interpolate_rife or enhancer == .realesrgan) {
-        try writeOutputVideoEnhanced(temp_raw, output, base.width, base.height, out_width, out_height, base.fps_num, base.fps_den, enhancer, realesrgan_bin, realesrgan_model, realesrgan_scale, interpolate_rife, rife_bin, effective_target_fps_num, source_fps_den, target_frame_count, crf);
+        try writeOutputVideoEnhanced(temp_raw, output, base.width, base.height, out_width, out_height, base.fps_num, base.fps_den, enhancer, realesrgan_bin, realesrgan_model, realesrgan_scale, interpolate_rife, rife_bin, output_fps_num, output_fps_den, target_frame_count, crf);
     } else {
         try writeOutputVideo(temp_raw, output, base.width, base.height, out_width, out_height, base.fps_num, base.fps_den, crf);
     }
@@ -952,11 +955,11 @@ fn writeOutputVideoRealesrgan(temp_raw: []const u8, output: []const u8, base_wid
 
     {
         const argv = [_][]const u8{
-            "ffmpeg",        "-hide_banner",        "-loglevel",   "error",
-            "-y",            "-f",                  "rawvideo",    "-pix_fmt",
-            "yuv420p",       "-s",                  size,          "-r",
-            rate,            "-i",                  temp_raw,      "-vsync",
-            "passthrough",   "-pix_fmt",            "rgb24",       png_pattern,
+            "ffmpeg",      "-hide_banner", "-loglevel", "error",
+            "-y",          "-f",           "rawvideo",  "-pix_fmt",
+            "yuv420p",     "-s",           size,        "-r",
+            rate,          "-i",           temp_raw,    "-fps_mode",
+            "passthrough", "-pix_fmt",     "rgb24",     png_pattern,
         };
         const out = try runChecked(&argv, 1024 * 1024);
         allocator.free(out);
@@ -989,12 +992,11 @@ fn writeOutputVideoRealesrgan(temp_raw: []const u8, output: []const u8, base_wid
 
     {
         const argv = [_][]const u8{
-            "ffmpeg",     "-hide_banner",   "-loglevel",      "error",          "-y",
-            "-framerate", fps_arg,          "-i",             upscaled_pattern,
-            "-frames:v",  frames_arg,
-            "-vf",        final_scale,      "-c:v",           "libx264",
-            "-preset",    "slow",           "-crf",           crf_arg,
-            "-pix_fmt",   "yuv420p",        output,
+            "ffmpeg",     "-hide_banner", "-loglevel", "error",          "-y",
+            "-framerate", fps_arg,        "-i",        upscaled_pattern, "-frames:v",
+            frames_arg,   "-vf",          final_scale, "-c:v",           "libx264",
+            "-preset",    "slow",         "-crf",      crf_arg,          "-pix_fmt",
+            "yuv420p",    output,
         };
         const out = try runChecked(&argv, 1024 * 1024);
         allocator.free(out);
@@ -1047,11 +1049,11 @@ fn writeOutputVideoEnhanced(
         const png_pattern = try std.fmt.allocPrint(allocator, "{s}/frame_%05d.png", .{dir_yuv});
         defer allocator.free(png_pattern);
         const argv = [_][]const u8{
-            "ffmpeg",       "-hide_banner", "-loglevel", "error",
-            "-y",           "-f",           "rawvideo",  "-pix_fmt",
-            "yuv420p",      "-s",           size_arg,    "-r",
-            rate_arg,       "-i",           temp_raw,    "-vsync",
-            "passthrough",  "-pix_fmt",     "rgb24",     png_pattern,
+            "ffmpeg",      "-hide_banner", "-loglevel", "error",
+            "-y",          "-f",           "rawvideo",  "-pix_fmt",
+            "yuv420p",     "-s",           size_arg,    "-r",
+            rate_arg,      "-i",           temp_raw,    "-fps_mode",
+            "passthrough", "-pix_fmt",     "rgb24",     png_pattern,
         };
         const out = try runChecked(&argv, 1024 * 1024);
         allocator.free(out);
@@ -1112,12 +1114,11 @@ fn writeOutputVideoEnhanced(
 
         const input_pattern = if (interpolate_rife) png_pattern_rife else png_pattern;
         const argv = [_][]const u8{
-            "ffmpeg",     "-hide_banner",   "-loglevel",      "error",          "-y",
-            "-framerate", fps_arg,          "-i",             input_pattern,
-            "-frames:v",  frames_arg,
-            "-vf",        final_scale,      "-c:v",           "libx264",
-            "-preset",    "slow",           "-crf",           crf_arg,
-            "-pix_fmt",   "yuv420p",        output,
+            "ffmpeg",     "-hide_banner", "-loglevel", "error",       "-y",
+            "-framerate", fps_arg,        "-i",        input_pattern, "-frames:v",
+            frames_arg,   "-vf",          final_scale, "-c:v",        "libx264",
+            "-preset",    "slow",         "-crf",      crf_arg,       "-pix_fmt",
+            "yuv420p",    output,
         };
         const out = try runChecked(&argv, 1024 * 1024);
         allocator.free(out);
